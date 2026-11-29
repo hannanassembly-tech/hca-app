@@ -251,6 +251,26 @@
       color: #C8781E;
       box-shadow: 0 1px 5px rgba(44,22,4,0.13);
     }
+
+    /* ── 直近の予定：日付・時間・語り手は固定、イベント名だけ横スクロール ──
+       グリッド全体を #home-schedule 内で横スクロールさせ、
+       日付・時間セルは left 固定、語り手セルは right 固定（position:sticky）にする。
+       ※ グリッドの幅を max-content にしないと、はみ出した列が sticky の
+         containing block の外になり固定が効かないため width:max-content; min-width:100% とする */
+    .sch-grid { display:grid; width:max-content; min-width:100%; }
+    .sch-date { position:sticky; left:0;    z-index:2; }
+    .sch-time { position:sticky; left:62px; z-index:2; }
+    .sch-spk  { position:sticky; right:0;   z-index:2; }
+    .sch-name { white-space:nowrap; }
+    /* スクロールできる方向にだけ、固定列の境目にフェードを出す */
+    .sch-time::after, .sch-spk::before {
+      content:''; position:absolute; top:0; bottom:0; width:18px;
+      pointer-events:none; opacity:0; transition:opacity 0.2s;
+    }
+    .sch-time::after { right:-18px; background:linear-gradient(to right, #fff, rgba(255,255,255,0)); }
+    .sch-spk::before { left:-18px;  background:linear-gradient(to left,  #fff, rgba(255,255,255,0)); }
+    #home-schedule.sc-more-left  .sch-time::after { opacity:1; }
+    #home-schedule.sc-more-right .sch-spk::before { opacity:1; }
   </style>
 </head>
 <body>
@@ -376,19 +396,12 @@
       </div>
       <!-- Schedule grid は JS で注入。横スクロール対応 -->
       <div style="position:relative; margin-top:12px;">
-        <div id="home-schedule" class="card" style="overflow-x:auto; -webkit-overflow-scrolling:touch;"></div>
-        <div id="schedule-fade" style="
-          position:absolute; top:0; right:0; bottom:0; width:32px;
-          background:linear-gradient(to right, transparent, white 85%);
-          border-radius:0 20px 20px 0;
-          pointer-events:none; z-index:2;
-          opacity:0; transition:opacity 0.25s;
-        "></div>
+        <div id="home-schedule" class="card" style="overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;"></div>
       </div>
       <p id="schedule-hint" style="
         font-size:12px; color:#B0A090; text-align:right;
         margin-top:5px; padding-right:2px; display:none;
-      ">← スライドして確認</p>
+      ">← イベント名はスライドして確認</p>
 
       <!-- ── 記録を見る ヘッダー（section の直接の子として sticky）── -->
       <!-- ※ z-index:12 で「直近の予定」(z-index:11) より上層にし、
@@ -1037,7 +1050,7 @@
     // 語り手列は auto（コンテンツ幅に自動伸縮）
     // 内容列は minmax(max-content,1fr) で最低限の幅を保証
     // → カード幅を超えた場合にカードが横スクロールする
-    let html = `<div style="display:grid; grid-template-columns:62px 54px minmax(max-content,1fr) auto;">`;
+    let html = `<div class="sch-grid" style="grid-template-columns:62px 54px minmax(max-content,1fr) auto;">`;
 
     dates.forEach((date, gi) => {
       const events  = groups[date];
@@ -1051,7 +1064,7 @@
 
       /* ── 日付セル（複数行スパン） ── */
       html += `
-        <div style="
+        <div class="sch-date" style="
           grid-row: span ${count};
           background:${dateBg};
           border-top:${groupBt};
@@ -1076,13 +1089,13 @@
           : "1px solid #F2E8DC";
 
         html += `
-          <div style="border-top:${rowBt}; padding:14px 4px 14px 8px; display:flex; align-items:center; background:white;">
+          <div class="sch-time" style="border-top:${rowBt}; padding:14px 4px 14px 8px; display:flex; align-items:center; background:white;">
             <span style="font-size:13px; font-weight:700; color:#9A6A40; white-space:nowrap; font-variant-numeric:tabular-nums;">${ev.時間}</span>
           </div>
           <div style="border-top:${rowBt}; padding:14px 6px; display:flex; align-items:center; background:white;">
-            <span style="font-size:15px; font-weight:600; color:#1E0E04; line-height:1.35;">${ev.内容}</span>
+            <span class="sch-name" style="font-size:15px; font-weight:600; color:#1E0E04; line-height:1.35;">${ev.内容}</span>
           </div>
-          <div style="border-top:${rowBt}; padding:14px 12px 14px 4px; display:flex; align-items:center; justify-content:flex-end; background:white;">
+          <div class="sch-spk" style="border-top:${rowBt}; padding:14px 12px 14px 8px; display:flex; align-items:center; justify-content:flex-end; background:white;">
             <span style="font-size:13px; color:#B09070; white-space:nowrap;">${ev.語り手}</span>
           </div>`;
       });
@@ -2608,20 +2621,22 @@
     _tabBuilt.add('home');
     document.getElementById('home-schedule').innerHTML = buildHomeSchedule();
 
-    // 予定テーブルの横スクロール検出 → フェード＋ヒントを表示
+    // 予定テーブルの横スクロール検出（動くのはイベント名の列だけ）
+    // → スクロールできる方向の固定列の境目にフェード、未スクロール時はヒントを表示
     requestAnimationFrame(() => {
       const sc   = document.getElementById('home-schedule');
-      const fade = document.getElementById('schedule-fade');
       const hint = document.getElementById('schedule-hint');
-      if (sc && sc.scrollWidth > sc.clientWidth + 2) {
-        fade.style.opacity = '1';
-        hint.style.display = 'block';
-        sc.addEventListener('scroll', () => {
-          const atEnd = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 4;
-          fade.style.opacity = atEnd ? '0' : '1';
-          hint.style.display = atEnd ? 'none' : 'block';
-        });
-      }
+      if (!sc) return;
+      const update = () => {
+        const max = sc.scrollWidth - sc.clientWidth;
+        const scrollable = max > 2;
+        sc.classList.toggle('sc-more-left',  scrollable && sc.scrollLeft > 2);
+        sc.classList.toggle('sc-more-right', scrollable && sc.scrollLeft < max - 2);
+        hint.style.display = (scrollable && sc.scrollLeft < max - 2) ? 'block' : 'none';
+      };
+      sc.addEventListener('scroll', update, { passive: true });
+      window.addEventListener('resize', update);
+      update();
     });
 
     /* ── ホーム画面：記録を見る（報告・祈り・メッセージ件数の集計のみ。重い描画はしない）── */
